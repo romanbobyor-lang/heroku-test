@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PDF Embed Demo</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#06b6d4;--muted:#94a3b8}
+    html,body{height:100%;margin:0;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;color:#e6eef6;background:linear-gradient(180deg,#071029 0%, #041024 100%)}
+    .wrap{max-width:1000px;margin:28px auto;padding:18px;border-radius:12px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));box-shadow:0 6px 30px rgba(2,6,23,0.6)}
+    h1{margin:0 0 8px;font-size:20px}
+    p{margin:0 0 12px;color:var(--muted);font-size:13px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+    .controls input[type="file"]{display:inline-block}
+    .controls input[type="text"]{width:360px;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    button{padding:8px 12px;border-radius:8px;border:none;background:var(--accent);color:#022;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+    .viewer{height:72vh;border:1px solid rgba(255,255,255,0.04);border-radius:8px;overflow:hidden;background:#fff}
+    iframe{width:100%;height:100%;border:0}
+    .small{font-size:13px}
+    footer{margin-top:10px;color:var(--muted);font-size:12px}
+    @media (max-width:640px){.controls input[type="text"]{width:100%}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Embed PDF — single HTML file</h1>
+    <p class="small">Choose a PDF from your computer or paste a PDF URL, then click <strong>Load</strong>. The PDF will appear below. This is purely client-side — no files are uploaded anywhere.</p>
+
+    <div class="controls">
+      <input id="fileInput" type="file" accept="application/pdf">
+      <input id="urlInput" type="text" placeholder="Paste PDF URL here (https://...)" />
+      <button id="loadUrl">Load</button>
+      <button id="openNew" class="ghost">Open in new tab</button>
+      <button id="zoomIn" class="ghost">Zoom +</button>
+      <button id="zoomOut" class="ghost">Zoom −</button>
+      <button id="reset" class="ghost">Reset zoom</button>
+    </div>
+
+    <div class="viewer" id="viewer">
+      <iframe id="pdfFrame" src="about:blank"></iframe>
+    </div>
+
+    <footer>Tip: If a browser blocks embedding for a particular URL (CSP/X-Frame-Options), try "Open in new tab". Works in Chrome, Edge, Firefox; mobile behavior varies.</footer>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById('fileInput');
+    const urlInput = document.getElementById('urlInput');
+    const loadUrl = document.getElementById('loadUrl');
+    const pdfFrame = document.getElementById('pdfFrame');
+    const openNew = document.getElementById('openNew');
+    const zoomIn = document.getElementById('zoomIn');
+    const zoomOut = document.getElementById('zoomOut');
+    const reset = document.getElementById('reset');
+
+    // Keep track of current src and zoom (browser's built-in PDF viewers respect ?zoom= parameter in many browsers)
+    let currentSrc = '';
+    let zoomLevel = 1;
+
+    function setFrameSrc(src){
+      currentSrc = src;
+      // Many PDF viewers support a 'zoom' query parameter (e.g. Chrome/Firefox), but behaviour differs.
+      // We'll append a `#zoom=` fragment (works for many in-browser viewers) when zoom != 1.
+      const separator = src.includes('#') ? '&' : '#';
+      const zoomFrag = zoomLevel && zoomLevel !== 1 ? `zoom=${Math.round(zoomLevel*100)}` : '';
+      pdfFrame.src = zoomFrag ? `${src}#${zoomFrag}` : src;
+    }
+
+    fileInput.addEventListener('change', (e)=>{
+      const file = e.target.files && e.target.files[0];
+      if(!file) return;
+      if(file.type !== 'application/pdf'){
+        alert('Please pick a PDF file.');
+        return;
+      }
+      // create object URL and set iframe src
+      const url = URL.createObjectURL(file);
+      zoomLevel = 1; // reset
+      setFrameSrc(url);
+      // revoke object URL later when loading another file to free memory
+      fileInput.dataset.currentObjectUrl = url;
+    });
+
+    loadUrl.addEventListener('click', ()=>{
+      const raw = urlInput.value.trim();
+      if(!raw) return alert('Paste a PDF URL first.');
+      // Basic validation
+      if(!raw.match(/^https?:\/\/.+\.pdf(\b|$)/i)){
+        // allow urls that end with query string too
+        if(!raw.toLowerCase().includes('.pdf')){
+          if(!confirm('The URL does not obviously point to a .pdf file. Continue anyway?')) return;
+        }
+      }
+      zoomLevel = 1;
+      setFrameSrc(raw);
+    });
+
+    openNew.addEventListener('click', ()=>{
+      if(!currentSrc) return alert('No PDF loaded yet.');
+      window.open(currentSrc, '_blank');
+    });
+
+    zoomIn.addEventListener('click', ()=>{
+      zoomLevel = Math.min(3, +(zoomLevel + 0.25).toFixed(2));
+      if(!currentSrc) return;
+      setFrameSrc(currentSrc);
+    });
+    zoomOut.addEventListener('click', ()=>{
+      zoomLevel = Math.max(0.25, +(zoomLevel - 0.25).toFixed(2));
+      if(!currentSrc) return;
+      setFrameSrc(currentSrc);
+    });
+    reset.addEventListener('click', ()=>{
+      zoomLevel = 1;
+      if(!currentSrc) return;
+      setFrameSrc(currentSrc);
+    });
+
+    // Clean up previously created object URLs when user selects a new file or closes page
+    window.addEventListener('beforeunload', ()=>{
+      const url = fileInput.dataset.currentObjectUrl;
+      if(url) URL.revokeObjectURL(url);
+    });
+
+    // Optional: allow drag-and-drop of PDF onto the viewer
+    const viewer = document.getElementById('viewer');
+    viewer.addEventListener('dragover', (e)=>{ e.preventDefault(); viewer.style.outline = '2px dashed rgba(255,255,255,0.06)'; });
+    viewer.addEventListener('dragleave', (e)=>{ viewer.style.outline = 'none'; });
+    viewer.addEventListener('drop', (e)=>{
+      e.preventDefault(); viewer.style.outline = 'none';
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if(f && f.type === 'application/pdf'){
+        fileInput.files = e.dataTransfer.files;
+        const evt = new Event('change');
+        fileInput.dispatchEvent(evt);
+      } else alert('Drop a PDF file.');
+    });
+
+  </script>
+</body>
+</html>
